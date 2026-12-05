@@ -45,7 +45,7 @@ details summary{cursor:pointer;font-weight:600}
 <div class="r">
 <button class="p" id="go">تقييم</button>
 <input type="file" id="file" accept=".csv,.txt,.xlsx,.xls">
-<select id="prof"><option value="flex">معيار مرن (بدون استنتاج المحافظة)</option><option value="flexinf">معيار مرن + استنتاج المحافظة من المنطقة</option><option value="strict">معيار صارم (شارع+عقار+دور)</option></select>
+<select id="prof"><option value="flex">معيار مرن (بدون استنتاج المحافظة)</option><option value="flexinf">معيار مرن + استنتاج المحافظة من المنطقة</option><option value="lenient">متساهل (محافظة + منطقة + موقع واحد كفاية)</option><option value="strict">معيار صارم (شارع+عقار+دور)</option></select>
 <label><input type="checkbox" id="apt"> رقم الشقة إجباري</label>
 <label id="agw" hidden>عمود المحافظة: <select id="agone"></select></label>
 <label id="azw" hidden>عمود الـ Zone: <select id="azone"></select></label>
@@ -96,10 +96,13 @@ details summary{cursor:pointer;font-weight:600}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const norm=s=>String(s||'').replace(/[\u064B-\u065F\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫]/g,'.').trim();
+const norm=s=>String(s||'').replace(/[\u064B-\u065F\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫]/g,'.').toLowerCase().trim();
 const noAl=s=>s.replace(/^ال/,'');
 const STREET=new Set(['شارع','ش','طريق','حاره','ميدان','محور','كورنيش','زقاق','عطفه','كوبري','امتداد','ممر']);
-const DET=/ (?:كمبوند|كومبوند|مجمع|مول|برج|ابراج|قريه|مجاوره|مجموعه|مساكن|عمارات|قطعه|بلوك|فيلا|وحده|مشروع|عزبه|نجع|الحي|كفر) [^|]+/;
+const LMW='(?:بجوار|بجانب|امام|خلف|قريب من|بالقرب من|علامه مميزه|علامه|عند|بعد|قبل|اسفل|تحت|مقابل|قدام|جنب|وراء|فوق|ناصيه|قصاد|جوار|ورا|المقابل|اعلي|اعلى|متفرع من|تقاطع)';
+const LMR=new RegExp(' '+LMW+' ([^|]+)'),LMG=new RegExp(' '+LMW+' ','g');
+const SUB=/ (?:ال)?(?:بوابه|مجاوره|مرحله|منطقه|حي|قطاع|مجموعه|مدينه|حوض|عزبه|نجع|قريه) [^|]+/;
+const DET=/ (?:كمبوند|كومبوند|كمباوند|مجمع|مول|برج|ابراج|قريه|مجاوره|مجموعه|مساكن|عمارات|قطعه|بلوك|فيلا|وحده|مشروع|عزبه|نجع|الحي|كفر) [^|]+/;
 const STOP=new Set(['رقم','عماره','عقار','مبني','بنايه','برج','بلوك','مجاوره','الدور','دور','طابق','شقه','وحده','بجوار','بجانب','امام','خلف','قريب','بالقرب','علامه','مدينه','منطقه','حي','قسم','محافظه']);
 const ORD=['ارضي','اول','اولي','ثاني','تاني','ثالث','تالت','رابع','خامس','سادس','سابع','ثامن','تامن','تاسع','عاشر','حادي','ثاني عشر','ميزانين','بدروم','روف','سطح'];
 let rows=[],filter='all';
@@ -140,33 +143,49 @@ function build(){const A=getAreas();GOV=[];AR=[];AREG={};
  AR.sort((x,y)=>y.v[0].length-x.v[0].length);ARV=AR.map(x=>({a:x.a,v:x.v[0]}));
  ZN=(L.zones||[]).map(z=>({...z,k:zkey(z.n),vs:[...new Set([...(z.a||[]),/[ء-ي]/.test(z.n)?z.n:''].map(norm).filter(x=>x&&x.length>1))],gc:z.g?canonGov(z.g):''}));
  ZV=ZN.flatMap(z=>z.vs.map(v=>({z,v}))).sort((a,b)=>b.v.length-a.v.length);
- ALI=Object.entries(L.aliases).map(([v,a])=>({v,a})).sort((x,y)=>y.v.length-x.v.length);
+ ALI=Object.entries(Object.assign({},Object.fromEntries(Object.entries(window.ALIASES||{}).map(([v,a])=>[norm(v),a])),L.aliases)).map(([v,a])=>({v,a})).sort((x,y)=>y.v.length-x.v.length);
  const og=Object.keys(A).map(g=>`<option>${g}</option>`).join('');$('ag').innerHTML=og;$('f_gov').innerHTML='<option value="">—</option>'+og;
  $('adl').innerHTML=[...new Set(AR.map(x=>x.a))].map(a=>`<option value="${a}">`).join('');stats()}
 function applyO(r,o){['gov','area','street','building','floor','apt','landmark'].forEach(k=>r[k]=o[k]||'');r.areaGovs=AREG[norm(r.area)]||[];r.unk=!!r.area&&!r.areaGovs.length;r.floorBad=!!r.floor&&!floorOk(r.floor);r.fixed=true;r.fz=null;r.sugg=o.sugg||''}
 function stats(){const n=Object.values(L.areas).reduce((a,b)=>a+b.length,0);if($('gkey')&&document.activeElement!==$('gkey'))$('gkey').value=L.gkey||'';$('lst').textContent=`(مناطق متعلَّمة ${n} · أسماء بديلة ${Object.keys(L.aliases).length} · تصحيحات ${Object.keys(L.overrides).length} · Zones ${(L.zones||[]).length})`+(OWNER&&dirty()?' · ⚠ تغييرات غير منشورة':'');if(OWNER&&typeof renderKB==='function')renderKB()}
 const zkey=s=>norm(s).toLowerCase().replace(/[^a-z0-9ا-ي]/g,'');
-const ENG={cairo:'القاهرة',giza:'الجيزة',alexandria:'الاسكندرية',qalyubia:'القليوبية',qalyubiyya:'القليوبية',qalubia:'القليوبية',dakahlia:'الدقهلية',daqahlia:'الدقهلية',sharqia:'الشرقية',sharkia:'الشرقية',gharbia:'الغربية',menoufia:'المنوفية',monufia:'المنوفية',beheira:'البحيرة',buhaira:'البحيرة',kafrelsheikh:'كفر الشيخ',damietta:'دمياط',portsaid:'بورسعيد',ismailia:'الاسماعيلية',suez:'السويس',northsinai:'شمال سيناء',southsinai:'جنوب سيناء',fayoum:'الفيوم',faiyum:'الفيوم',benisuef:'بني سويف',minya:'المنيا',menia:'المنيا',asyut:'اسيوط',assiut:'اسيوط',sohag:'سوهاج',qena:'قنا',luxor:'الاقصر',aswan:'اسوان',redsea:'البحر الاحمر',newvalley:'الوادي الجديد',matrouh:'مطروح',matruh:'مطروح'};
+const ENG={cairo:'القاهرة',giza:'الجيزة',alexandria:'الاسكندرية',qalyubia:'القليوبية',qalyubiyya:'القليوبية',qalubia:'القليوبية',dakahlia:'الدقهلية',daqahlia:'الدقهلية',sharqia:'الشرقية',sharkia:'الشرقية',gharbia:'الغربية',menoufia:'المنوفية',monufia:'المنوفية',beheira:'البحيرة',buhaira:'البحيرة',kafrelsheikh:'كفر الشيخ',damietta:'دمياط',portsaid:'بورسعيد',ismailia:'الاسماعيلية',suez:'السويس',northsinai:'شمال سيناء',southsinai:'جنوب سيناء',fayoum:'الفيوم',faiyum:'الفيوم',benisuef:'بني سويف',minya:'المنيا',menia:'المنيا',asyut:'اسيوط',assiut:'اسيوط',sohag:'سوهاج',qena:'قنا',luxor:'الاقصر',aswan:'اسوان',redsea:'البحر الاحمر',newvalley:'الوادي الجديد',matrouh:'مطروح',matruh:'مطروح',assuit:'اسيوط',asuit:'اسيوط',asiut:'اسيوط',elasyut:'اسيوط',elkalioubia:'القليوبية',kalioubia:'القليوبية',kaliubia:'القليوبية',qalyoubia:'القليوبية',behira:'البحيرة',elbehira:'البحيرة',kafralsheikh:'كفر الشيخ',kafrelshaikh:'كفر الشيخ',menya:'المنيا',elminya:'المنيا',banisuif:'بني سويف',banisuef:'بني سويف',beniswef:'بني سويف',elsharqia:'الشرقية',elgharbia:'الغربية',elmenoufia:'المنوفية',eldakahlia:'الدقهلية',elfayoum:'الفيوم',elgiza:'الجيزة',elisma3ilia:'الاسماعيلية',elsuez:'السويس',elaswan:'اسوان',elmatrouh:'مطروح'};
 function canonGov(s){const n=norm(s).replace(/^محافظه /,'');const e=ENG[n.toLowerCase().replace(/[^a-z]/g,'')];if(e)return e;const G=GOV.find(x=>x.v.includes(n)||x.v.includes(noAl(n)));return G?G.g:''}
 function sim(a,b){const m=a.length,n=b.length;if(a===b)return 1;if(!m||!n||Math.abs(m-n)>2)return 0;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return 1-p[n]/Math.max(m,n)}
 function fuzzyHit(t,C){const tk=t.split(' ').filter(Boolean);let best=null;
  for(let n=1;n<=3;n++)for(let i=0;i+n<=tk.length;i++){const w=tk.slice(i,i+n);if(w.some(x=>x==='|'||/\d/.test(x)||STREET.has(x)||STOP.has(x)))continue;const ph=w.join(' ');if(ph.length<5)continue;
   for(const c of C){const k=sim(ph,c.v);if(k>=0.85&&k<1&&(!best||k>best.k))best={c,ph,k}}}return best}
+const FAC=['عماره','عمارات','برج','ابراج','كمبوند','كومبوند','كمباوند','مول','مدرسه','مسجد','جامع','مستشفي','صيدليه','بنك','نادي','محطه','فندق','مطعم','كافيه','سنتر','مجمع','معهد','كنيسه','ماركت','جمعيه','مصنع','حضانه'];
+const PRE=new Set([...STREET,...FAC]);
+const FACR=/ (?:ال)?(?:سوبرماركت|سوبر ماركت|معهد|مدرسه|مسجد|جامع|مستشفي|صيدليه|بنك|نادي|محطه|مجلس|سنتر|مول|كنيسه|ماركت|محل|مكتب|موقف|مصنع|مخبز|حضانه|جمعيه|كافيه|مطعم|فندق|مصلحه|شركه) [^|]+/;
+const SKL={ب:'b',ت:'t',ط:'t',ث:'s',س:'s',ص:'s',ز:'s',ذ:'s',ظ:'s',ج:'g',ح:'h',ه:'h',خ:'x',د:'d',ض:'d',ر:'r',ش:'c',غ:'g',ف:'f',ق:'k',ك:'k',ل:'l',م:'m',ن:'n'};
+const LTN={b:'b',p:'b',t:'t',s:'s',z:'s',g:'g',j:'g',h:'h',d:'d',r:'r',f:'f',v:'f',q:'k',k:'k',l:'l',m:'m',n:'n',x:'x',c:'k'};
+const ZSTRIP=/\b(?:district|area|city|zone|center|centre|settlement|markaz|qism|kism|first|second|third)\b/g;
+function skel(s){return norm(s).replace(/\(.*?\)/g,' ').replace(/[^a-zا-ي ]/g,' ').split(/\s+/).filter(Boolean).map(w=>{
+ w=w.replace(/^(ال|el|al)(?=.{3,})/,'').replace(/sh/g,'ش').replace(/kh/g,'خ').replace(/gh/g,'غ').replace(/th/g,'ث').replace(/ph/g,'ف').replace(/ch/g,'ش').replace(/(h|ه)$/,'');
+ return [...w].map(c=>SKL[c]||LTN[c]||'').join('')}).join('').replace(/(.)\1+/g,'$1')}
+function zoneVariants(z){const n=norm(z),par=(n.match(/\(([^)]*)\)/)||[])[1]||'',pre=n.replace(/\(.*?\)/g,' ');
+ return [...new Set([pre.replace(ZSTRIP,' ').replace(/\d+/g,' '),par.replace(/\d+/g,' '),pre.replace(/\d+/g,' ')].map(skel).filter(k=>k.length>=3))]}
+function zoneTranslit(r,zone){const V=zoneVariants(zone);if(!V.length)return null;
+ const tk=r.tx.split(' ').filter(Boolean);const bad=w=>w==='|'||/\d/.test(w)||STOP.has(w)||STREET.has(w)||FAC.includes(w)||['مدينه','مركز','قسم','حي','قريه'].includes(w);let best=null;
+ for(let n=1;n<=3;n++)for(let i=0;i+n<=tk.length;i++){const w=tk.slice(i,i+n);if(w.some(bad))continue;const ph=w.join(' '),k=skel(ph);if(k.length<3)continue;
+  for(const v of V){const sc=k===v?1:(v.length>=5&&k.length>=5?sim(k,v):0);if(sc>=0.85&&(!best||sc>best.sc||(sc===best.sc&&ph.length>best.phrase.length)))best={phrase:ph,sc}}}
+ return best}
 const toAr=s=>String(s).replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
-const BK={عماره:'عمارة',بنايه:'بناية',مبني:'مبنى',وحده:'وحدة',قطعه:'قطعة',فيلا:'فيلا',برج:'برج',بلوك:'بلوك',عقار:'عقار'};
+const BK={بيت:'بيت',منزل:'منزل',عشه:'عشة',كشك:'كشك',عماره:'عمارة',بنايه:'بناية',مبني:'مبنى',وحده:'وحدة',قطعه:'قطعة',فيلا:'فيلا',برج:'برج',بلوك:'بلوك',عقار:'عقار'};
 const rs=(r,s)=>String(s||'').split(' ').map(w=>(r.map&&r.map[w])||w).join(' ');
 function mapOf(raw){const m={};String(raw).split(/[\s،,؛;:()\-\/\\.]+/).forEach(w=>{if(w)m[norm(w)]=w});return m}
 function buildCorr(r){if(!r.gov&&!r.area&&!r.street)return '';
  const p=[r.govWrong&&r.areaGovs.length===1?r.areaGovs[0]:r.gov,r.area&&r.area!==r.gov?rs(r,r.area):'',rs(r,r.detail),(r.streetNo?r.streetNo+' ':'')+rs(r,r.street),r.landmark?rs(r,r.landmark):'',r.building?`${BK[r.bkw]||'رقم'} ${r.building}`:'',r.floor?`الدور ${rs(r,r.floor)}`:'',r.apt?`شقة ${r.apt}`:''].filter(Boolean);
  return toAr(p.join(' - '))}
 function zoneCheck(r,sel){const Z=r.zone={sel:(sel||'').trim(),correct:'',match:'na',alt:'',conf:'',gov:''};
- if(!ZN.length){if(Z.sel){Z.match='unk';r.zwarn=1;r.prob.push('قائمة الـ Zones غير محمّلة — لا يمكن التأكد إن الـ Zone تتبع المحافظة')}return}
+ if(!ZN.length){if(Z.sel){if(r.zt){Z.match='ok';Z.correct=Z.sel;Z.conf='مرجّح (تطابق صوتي بين الـ Zone والعنوان)'}else{Z.match='unk';r.info.push('الـ Zone غير متحقق منها: اسمها مش ظاهر في العنوان وقائمة الـ Zones غير محمّلة')}}return}
  const pos=v=>r.tx.indexOf(' '+v+' ');
  const sz=Z.sel?ZN.find(z=>z.k===zkey(Z.sel)||z.vs.includes(norm(Z.sel))):null;Z.gov=sz?sz.gc:'';
  if(sz&&!sz.gc){r.zwarn=1;r.prob.push(`الـ Zone «${sz.n}» بدون محافظة في القائمة — لا يمكن التأكد من تبعيتها`)}
- if(Z.sel&&!sz)r.prob.push(`الـ Zone المختارة «${Z.sel}» غير موجودة في قائمة الـ Zones المحمّلة`);
+ if(Z.sel&&!sz)r.info.push(`الـ Zone المختارة «${Z.sel}» غير موجودة في قائمة الـ Zones المحمّلة`);
  let hs=[],seen=new Set();
- for(const x of ZV){if(pos(x.v)<0||seen.has(x.z)||[...STREET].some(k=>has(r.tx,k+' '+x.v)))continue;seen.add(x.z);hs.push(x)}
+ for(const x of ZV){if(pos(x.v)<0||seen.has(x.z)||[...PRE].some(k=>has(r.tx,k+' '+x.v)))continue;seen.add(x.z);hs.push(x)}
  hs=hs.filter(h=>!hs.some(o=>o!==h&&o.v.length>h.v.length&&o.v.includes(h.v)));
  const gv=r.gov?[norm(r.gov),noAl(norm(r.gov))]:[];if(hs.length>1||(r.area&&norm(r.area)!==norm(r.gov||'')))hs=hs.filter(h=>!gv.includes(h.v));
  hs.sort((a,b)=>pos(a.v)-pos(b.v));
@@ -175,6 +194,7 @@ function zoneCheck(r,sel){const Z=r.zone={sel:(sel||'').trim(),correct:'',match:
   if(!Z.sel){Z.correct=hs[0].z.n;Z.match='unk';r.zwarn=1;r.prob.push(`لم يتم اختيار Zone — المطابقة للعنوان: «${Z.correct}»`)}
   else if(own){Z.correct=own.z.n;Z.match='ok';if(hs.length>1){r.zwarn=1;r.prob.push(`العنوان فيه أكثر من منطقة على النظام (${names}) والـ Zone المختارة واحدة منها — تأكد إنها الأنسب`)}}
   else if(hs.length>1){Z.correct=hs[0].z.n;Z.match='unk';r.zwarn=1;r.prob.push(`العنوان فيه أكثر من منطقة (${names}) والـ Zone المختارة «${Z.sel}» لا تطابق أي منها — راجع يدوياً`)}
+  else if(!sz){Z.correct=hs[0].z.n;Z.match='unk';r.info.push(`الـ Zone المختارة «${Z.sel}» مش في قائمة الـ Zones المحمّلة، والعنوان يذكر «${hs[0].v}» (${Z.correct}) — غير مؤكدة`)}
   else{Z.correct=hs[0].z.n;Z.match='bad';r.zbad=1;r.prob.push(`الـ Zone المختارة «${Z.sel}» غير صحيحة: العنوان يذكر «${hs[0].v}» وهي موجودة على النظام باسم «${Z.correct}»`)}
  }else{const f=fuzzyHit(r.tx,ZV);
   if(f){Z.conf='مرجّح';Z.correct=f.c.z.n;Z.match=sz&&sz===f.c.z?'ok':'unk';r.zwarn=1;r.prob.push(`«${f.ph}» مرجّح أنها «${f.c.z.n}» (إملاء مختلف) — تأكد`)}
@@ -182,7 +202,7 @@ function zoneCheck(r,sel){const Z=r.zone={sel:(sel||'').trim(),correct:'',match:
    if(!Z.sel){Z.match='unk';r.zwarn=1;r.prob.push(`المنطقة «${r.area}» غير موجودة بقائمة الـ Zones ولا يوجد بديل موثوق — راجع يدوياً`)}
    else if(sz&&sz.gc&&g&&sz.gc===g){Z.match='alt';Z.alt=sz.n;r.zwarn=1;r.prob.push(`المنطقة «${r.area}» غير موجودة على النظام؛ الـ Zone «${sz.n}» من نفس المحافظة وتُعتبر بديلة وليست تطابقاً مباشراً`)}
    else if(sz&&sz.gc&&g&&sz.gc!==g){Z.match='bad';r.zbad=1;r.prob.push(`الـ Zone المختارة «${sz.n}» تتبع ${sz.gc} والعنوان في ${g}`)}
-   else{Z.match='unk';r.zwarn=1;r.prob.push(`المنطقة «${r.area}» غير موجودة بقائمة الـ Zones، والـ Zone المختارة «${Z.sel}» لا يمكن التحقق منها`)}
+   else{Z.match='unk';r.info.push(`المنطقة «${r.area}» غير موجودة بقائمة الـ Zones، والـ Zone المختارة «${Z.sel}» لا يمكن التحقق منها`)}
   }else if(Z.sel){Z.match='unk';r.zwarn=1;r.prob.push('لم يتم استخراج منطقة من العنوان للمقارنة مع الـ Zone')}}
  if(sz&&sz.gc&&r.gov&&sz.gc!==r.gov&&Z.match!=='bad'&&Z.match!=='alt'){Z.match='bad';r.zbad=1;r.prob.push(`الـ Zone المختارة «${sz.n}» تتبع ${sz.gc} بينما العنوان في ${r.gov}`)}}
 function gVerdict(res,r){if(!res||!res.length)return {v:'unk',t:'Google لم يجد هذا العنوان — غير متحقق منه (ده مش دليل إنه غلط)'};
@@ -198,25 +218,31 @@ function gVerdict(res,r){if(!res||!res.length)return {v:'unk',t:'Google لم ي�
  if(g.partial_match)n.push('تطابق جزئي فقط');
  return {v:gOk===false?'conflict':(gOk&&aOk!==false&&sOk!==false&&!g.partial_match)?'ok':'partial',t:n.join(' · '),url:g.place_id?`https://www.google.com/maps/place/?q=place_id:${g.place_id}`:''}}
 function colorize(r){const Z=r.zone||{};
- const red=r.status==='mismatch'||r.zbad||!r.area||!r.gov;
+ const red=r.status==='mismatch'||r.zbad||(!r.area&&!r.noAreaDict)||!r.gov;
  r.color=red?'red':r.status==='ok'?'green':'yellow';
  r.state=(r.status==='mismatch'||r.zbad)?'متناقض':(!r.area||!r.gov)?'غير واضح':(r.miss.length||r.status==='review')?'ناقص':'سليم';
  r.action=r.color==='green'?'قبول':(r.status==='mismatch'||r.zbad)?'تعديل':(r.color==='red'||Z.match==='unk'||Z.match==='alt'||r.fz||r.unk)?'مراجعة يدوية':'تعديل'}
 const has=(t,p)=>t.includes(' '+p+' ');
 const cut=(t,p)=>t.split(' '+p+' ').join(' | ');
 
-function parse(raw){
- let t=' '+norm(raw).replace(/(\d)([ا-ي])/g,'$1 $2').replace(/([ا-ي])(\d)/g,'$1 $2').replace(/\./g,' ').replace(/[،,؛;:()\-\/\\]/g,' | ').replace(/\s+/g,' ')+' ';
- const r={raw,gov:'',area:'',areaGovs:[],street:'',building:'',floor:'',apt:'',landmark:'',miss:[],prob:[],status:'',tx:t,map:mapOf(raw)};
+function parse(raw,sgc){
+ let t=' '+norm(raw).replace(/\b(?:building|bldg|bld)\b/g,' عماره ').replace(/\bgroup\b/g,' مجموعه ').replace(/\b(?:apartment|apt|flat)\b/g,' شقه ').replace(/\bfloor\b/g,' الدور ').replace(/\b(?:street|st)\b/g,' شارع ').replace(/\bcompound\b/g,' كمبوند ').replace(/\bvilla\b/g,' فيلا ').replace(/\bblock\b/g,' بلوك ').replace(/\bgate\b/g,' بوابه ').replace(/\bdistrict\b/g,' حي ').replace(/حدايق/g,'حدائق').replace(/المغادي/g,'المعادي').replace(/(\d)([ا-ي])/g,'$1 $2').replace(/([ا-ي])(\d)/g,'$1 $2').replace(/\./g,' ').replace(/[،,؛;:()\-\/\\]/g,' | ').replace(/\s+/g,' ')+' ';
+ const r={raw,gov:'',area:'',areaGovs:[],street:'',building:'',floor:'',apt:'',landmark:'',miss:[],prob:[],info:[],status:'',tx:t,map:mapOf(raw)};
  // المنطقة (من القاموس)
- for(const X of ALI){if(has(t,X.v)&&![...STREET].some(k=>has(t,k+' '+X.v))){r.area=X.a;r.areaGovs=AREG[norm(X.a)]||[];t=cut(t,X.v);break}}
- if(!r.area)for(const A of AR){const p=A.v.find(v=>has(t,v)&&![...STREET].some(k=>has(t,k+' '+v)));if(p){r.area=A.a;r.areaGovs=AREG[norm(A.a)]||[];t=cut(t,p);break}}
+ const okA=A=>!sgc||(AREG[norm(A.a)]||[]).includes(sgc);
+ const pre=v=>[...PRE].some(k=>has(t,k+' '+v));
+ for(const pass of [1,2]){if(pass===2&&!sgc)break;let best=null;
+  for(const X of ALI){if(pass===1&&!okA(X))continue;if(has(t,X.v)&&!pre(X.v)&&(!best||X.v.length>best.p.length))best={a:X.a,p:X.v}}
+  for(const A of AR){if(pass===1&&!okA(A))continue;const p=A.v.find(v=>has(t,v)&&!pre(v));if(p&&(!best||p.length>best.p.length))best={a:A.a,p}}
+  if(best){r.area=best.a;r.areaGovs=AREG[norm(best.a)]||[];t=cut(t,best.p);break}}
  // المحافظة
- {let bi=1e9,bp='',bg='';for(const G of GOV)for(const v of G.v){const k=t.indexOf(' '+v+' ');if(k>=0&&k<bi&&![...STREET].some(w=>t.includes(' '+w+' '+v+' '))){bi=k;bp=v;bg=G.g}}if(bg){r.gov=bg;t=cut(t,bp)}}
+ {let bi=1e9,bp='',bg='';for(const G of GOV)for(const v of G.v){const k=t.indexOf(' '+v+' ');if(k>=0&&k<bi&&![...STREET].some(w=>t.includes(' '+w+' '+v+' '))){bi=k;bp=v;bg=G.g}}if(bg){r.gov=bg;r.govMarked=t.includes(' محافظه '+bp+' ');t=cut(t,bp)}}
+ if(!r.gov){const lw=String(raw).toLowerCase().replace(/[^a-z ]/g,' ').split(/\s+/).filter(Boolean);for(let i=0;i<lw.length&&!r.gov;i++){const g=canonGov(lw[i])||canonGov(lw[i]+' '+(lw[i+1]||''));if(g){r.gov=g;r.govMarked=false}}}
  if(!r.area&&r.gov&&(AREG[norm(r.gov)]||[]).includes(r.gov)){r.area=r.gov;r.areaGovs=[r.gov]}
- if(!r.area){const f=fuzzyHit(t,ARV);if(f){r.area=f.c.a;r.areaGovs=AREG[norm(f.c.a)]||[];r.fz={ph:f.ph,a:f.c.a};t=cut(t,f.ph)}}
+ if(!r.area){const f=fuzzyHit(t,sgc?ARV.filter(c=>(AREG[norm(c.a)]||[]).includes(sgc)):ARV);if(f){r.area=f.c.a;r.areaGovs=AREG[norm(f.c.a)]||[];r.fz={ph:f.ph,a:f.c.a};t=cut(t,f.ph)}}
  if(!r.area){const m=t.match(/ (?:مدينه|منطقه|حي|قسم) ([^|\d]+?)(?= \||$| (?:شارع|ش|رقم|عماره|دور|الدور|شقه))/);
   if(m){r.area=m[1].trim();r.unk=true;t=t.replace(m[0],' | ')}}
+ {const ms=r.area&&!r.unk?t.match(SUB):null;r.sub=ms?ms[0].trim():''}
  t=t.replace(/ (محافظه|مدينه|منطقه|قسم|حي) /g,' | ');
  // الشقة
  let m=t.match(/ شقه (?:رقم )?(\d+)/);if(m){r.apt=m[1];t=t.replace(m[0],' | ')}
@@ -224,32 +250,44 @@ function parse(raw){
  m=t.match(/ (?:الدور|دور|الطابق|طابق) (?:رقم )?([^\s|]+)/);
  if(m){r.floor=m[1];t=t.replace(m[0],' | ');if(!floorOk(m[1]))r.floorBad=true}
  // علامة مميزة
- m=t.match(/ (?:بجوار|بجانب|امام|خلف|قريب من|بالقرب من|علامه مميزه|علامه|عند|بعد|قبل|اسفل|تحت|مقابل|قدام|جنب|وراء) ([^|]+)/);
+ r.lmN=(t.match(LMG)||[]).length;m=t.match(LMR);
  if(m){let lm=m[1],tail='';const k=lm.search(/(?:^| )(?:عماره|عقار|مبني|بنايه)(?= |$)/);if(k>=0){tail=lm.slice(k);lm=lm.slice(0,k)}
   r.landmark=lm.trim();t=t.replace(m[0],' | '+tail+' ')}
  // الشارع
  const tk=t.trim().split(' ');let cand='';
  for(let i=0;i<tk.length;i++){if(STREET.has(tk[i])){let j=i+1,n=[];
    while(j<tk.length&&n.length<4&&tk[j]!=='|'&&!/^\d/.test(tk[j])&&!STOP.has(tk[j])){n.push(tk[j]);j++}
+   if(!n.length&&j<tk.length&&/^\d+$/.test(tk[j])){n.push(tk[j]);j++}
    if(n.length){r.street=tk[i]+' '+n.join(' ');
     if(j<tk.length&&/^\d+$/.test(tk[j]))cand=tk[j];
+    else if(tk[j]==='|'&&/^\d+$/.test(tk[j+1]||''))cand=tk[j+1];
     else if(i>0&&/^\d+$/.test(tk[i-1]))cand=tk[i-1];
     for(let k=i;k<j;k++)tk[k]='|';break}}}
  const rest=' '+tk.join(' ')+' ';
- m=rest.match(/ (عقار|عماره|مبني|بنايه|برج|فيلا|وحده|قطعه|بلوك|رقم) (?:رقم )?(\d+[ا-ي]?)/);
+ m=rest.match(/ (عقار|عماره|مبني|بنايه|برج|فيلا|وحده|قطعه|بلوك|بيت|منزل|عشه|كشك|ع|رقم) (?:رقم )?(\d+[ا-ي]?)/);
  r.building=m?m[2]:cand;r.bkw=m&&m[1]!=='رقم'?m[1]:'';if(m&&cand&&cand!==m[2])r.streetNo=cand;
  m=rest.match(DET);r.detail=m?m[0].trim():'';
+ if(!r.building){const seg=rest.split('|').map(x=>x.replace(/\s+/g,' ').trim());const num=x=>x.replace(/[A-Za-z]+/g,'').trim();
+  const nb=seg.find(x=>/^\d{1,5}( ?[ا-ي])?$/.test(num(x)))||seg.find(x=>/^[A-Za-z]\d{1,3}$/.test(x));if(nb)r.building=num(nb)||nb}
+ if(!r.building){const bn=rest.match(/ (?:ال)?(?:عماره|عمارات|برج|ابراج|مبني|بنايه|فيلا) (?!رقم)[^\s|]+(?: [^\s|]+)?/);if(bn)r.bname=bn[0].trim()}
+ let rest2=rest;
+ if(!r.landmark){const fm=rest.match(FACR);if(fm){r.landmark=fm[0].trim();r.lmImp=1;r.lmN=Math.max(r.lmN||0,1);rest2=rest.replace(fm[0],' | ')}}
+ {const IGN=new Set(['مركز','قسم','مدينه','حي','محافظه','منطقه','العنوان','عنوان','باسم','الاسم','مصر','البلد','جمهوريه','مجموعه','مجاوره','مرحله','بوابه','قطاع','البوابه','المجاوره','المرحله','المجموعه']);
+  r.resid=rest2.replace(/[A-Za-z]+/g,' ').split(' ').filter(w=>w&&w!=='|'&&!/\d/.test(w)&&w.length>=3&&!STOP.has(w)&&!FAC.includes(w)&&!STREET.has(w)&&!IGN.has(w)).length}
+
  return r}
 
 function evalRow(r,needApt,prof,sel,sg){prof=prof||'flex';
  const sgc=sg?canonGov(sg):'';r.selGovC=sg?(sgc||sg):'';
  if(sg&&!sgc)r.prob.push(`المحافظة المختارة «${sg}» غير معروفة`);
- if(sgc){if(r.gov&&r.gov!==sgc){r.gbad=1;r.prob.push(`المحافظة المختارة على النظام «${sgc}» تختلف عن المحافظة المكتوبة في العنوان «${r.gov}»`)}else if(!r.gov){r.gov=sgc;r.govSel=1}}
+ if(sgc){if(r.gov&&r.gov!==sgc){if(r.areaGovs.includes(sgc)&&!r.govMarked){r.gov=sgc;r.govSel=1}else{r.gbad=1;r.prob.push(`المحافظة المختارة على النظام «${sgc}» تختلف عن المحافظة المكتوبة في العنوان «${r.gov}»`)}}else if(!r.gov){r.gov=sgc;r.govSel=1}}
  if(!r.gov&&prof==='flexinf'&&r.areaGovs.length){r.gov=r.areaGovs[0];r.govInf=true}
  if(!r.gov)r.miss.push('المحافظة');
- if(!r.area)r.miss.push('المنطقة');
+ if(sel){const zt=zoneTranslit(r,sel);if(zt){r.zt=zt;if(!r.area){r.area=rs(r,zt.phrase);r.areaGovs=[];r.areaFromZone=1}}}
+ const S0=!!(r.street||r.detail||r.sub||r.resid>0),pts0=(S0?1:0)+((r.building||r.bname)?1:0)+(r.landmark?(r.lmN>1?2:1):0);
+ if(!r.area){if(prof!=='strict'&&r.gov&&pts0>=2){r.noAreaDict=1;r.prob.push('المنطقة غير معروفة للقاموس — راجعها أو علّمها')}else r.miss.push('المنطقة')}
  if(prof==='strict'){if(!r.street)r.miss.push('الشارع');if(!r.building)r.miss.push('رقم العقار/العمارة');if(!r.floor)r.miss.push('الدور')}
- else{if(!(r.street||r.detail))r.miss.push('اسم الشارع');if(!(r.building||r.landmark))r.miss.push('رقم البناية أو علامة مميزة')}
+ else{const S=!!(r.street||r.detail||r.sub||r.resid>0),B=!!(r.building||r.bname),Lm=!!r.landmark,pts=(S?1:0)+(B?1:0)+(Lm?(r.lmN>1?2:1):0);if(pts<(prof==='lenient'?1:2)){if(!S)r.miss.push('اسم الشارع أو موقع فرعي (قرية/حي/مجاورة/بوابة)');if(!B&&!Lm)r.miss.push('رقم البناية أو علامة مميزة')}}
  if(needApt&&!r.apt)r.miss.push('رقم الشقة');
  if(!r.gov&&r.areaGovs.length&&prof==='strict')r.prob.push('المحافظة غير مكتوبة (المنطقة تتبع '+r.areaGovs.join(' أو ')+')');
  const mm=r.gov&&r.areaGovs.length&&!r.areaGovs.includes(r.gov);
@@ -259,7 +297,7 @@ function evalRow(r,needApt,prof,sel,sg){prof=prof||'flex';
  r.govWrong=!!(mm||r.gbad);
  zoneCheck(r,sel);
  if(r.fz)r.prob.push(`«${r.fz.ph}» مكتوبة بإملاء مختلف — مرجّح أنها «${r.fz.a}» (تأكد)`);
- r.status=r.miss.length?'incomplete':(mm||r.zbad||r.gbad)?'mismatch':(r.unk||r.floorBad||r.zwarn||r.fz)?'review':'ok';
+ r.status=r.miss.length?'incomplete':(mm||r.zbad||r.gbad)?'mismatch':(r.unk||r.floorBad||r.zwarn||r.fz||r.noAreaDict)?'review':'ok';
  r.corr=buildCorr(r);colorize(r);return r}
 const CE={green:'🟢',yellow:'🟡',red:'🔴'},CA={green:'أخضر',yellow:'أصفر',red:'أحمر'},ZM={ok:'متطابق',bad:'غير متطابق',alt:'بديلة (ليست تطابقاً مباشراً)',unk:'غير مؤكد',na:'غير مطبّق'};
 const LBL={ok:'كامل',incomplete:'ناقص',mismatch:'عدم مطابقة',review:'يحتاج مراجعة'};
@@ -286,7 +324,7 @@ function dl(name,txt){const a=document.createElement('a');a.href=URL.createObjec
 const lines=()=>$('in').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 let RECS=null,AC='',ZC='',GC='';
 const srcLines=()=>RECS?RECS.map(r=>String(r[AC]??'')):lines();
-function analyze(ls){const need=$('apt').checked,prof=$('prof').value;rows=ls.map((x,i)=>{let zn='',sg='';if(RECS){zn=ZC?String(RECS[i][ZC]??''):'';sg=GC?String(RECS[i][GC]??''):''}else if(x.includes('|||'))[x,zn,sg]=x.split('|||').map(v=>(v||'').trim());const r=parse(x);r.selZone=zn;r.selGov=sg;r.key=norm(x).replace(/[\s|،,.\-\/]+/g,' ').trim();const o=L.overrides[r.key];if(o)applyO(r,o);r.rec=RECS?RECS[i]:null;return evalRow(r,need,prof,zn,sg)})}
+function analyze(ls){const need=$('apt').checked,prof=$('prof').value;rows=ls.map((x,i)=>{let zn='',sg='';if(RECS){zn=ZC?String(RECS[i][ZC]??''):'';sg=GC?String(RECS[i][GC]??''):''}else if(x.includes('|||'))[x,zn,sg]=x.split('|||').map(v=>(v||'').trim());const r=parse(x,sg?canonGov(sg):'');r.selZone=zn;r.selGov=sg;r.key=norm(x).replace(/[\s|،,.\-\/]+/g,' ').trim();const o=L.overrides[r.key];if(o)applyO(r,o);r.rec=RECS?RECS[i]:null;return evalRow(r,need,prof,zn,sg)})}
 $('go').onclick=()=>{build();analyze(srcLines());filter='all';render()};
 let cur=-1;
 $('tb').onclick=e=>{if(!OWNER)return;const i=e.target.dataset.e;if(i===undefined)return;cur=+i;const r=rows[cur];
@@ -373,7 +411,7 @@ function reportHTML(r){const Z=r.zone||{};
  T('المنطقة المستخرجة',r.area?r.area+' — '+conf:'')+T('الـ Zone المختارة',Z.sel)+T('الـ Zone الصحيحة',Z.correct||(Z.match==='alt'?Z.alt+' (بديلة)':''))+
  T('حالة التطابق',ZM[Z.match||'na'])+T('حالة العنوان',r.state)+
  `<tr><th>المشكلات</th><td>${probs.length?probs.map(esc).join('<br>'):'—'}</td></tr>`+
- T('العنوان بعد التصحيح',r.corr)+(r.sugg?T('التعديل المقترح (من المالك)',r.sugg):'')+T('الإجراء المطلوب',r.action)+`<tr><th>تحقق Google</th><td>${r.gext?esc(r.gext.t)+(r.gext.url?` — <a href="${safeUrl(r.gext.url)}" target="_blank" rel="noopener">المصدر</a>`:''):(L.gkey?'لم يتم بعد (اضغط «تحقق Google»)':'غير مفعّل (محتاج مفتاح Google من المالك)')}</td></tr>`+
+ T('العنوان بعد التصحيح',r.corr)+(r.sugg?T('التعديل المقترح (من المالك)',r.sugg):'')+(r.info&&r.info.length?`<tr><th>ملاحظات</th><td>${r.info.map(esc).join('<br>')}</td></tr>`:'')+T('الإجراء المطلوب',r.action)+`<tr><th>تحقق Google</th><td>${r.gext?esc(r.gext.t)+(r.gext.url?` — <a href="${safeUrl(r.gext.url)}" target="_blank" rel="noopener">المصدر</a>`:''):(L.gkey?'لم يتم بعد (اضغط «تحقق Google»)':'غير مفعّل (محتاج مفتاح Google من المالك)')}</td></tr>`+
  `<tr><th>التحقق الخارجي</th><td>${e?esc(e.t)+(e.url?` — <a href="${safeUrl(e.url)}" target="_blank" rel="noopener">المصدر</a>`:''):'لم يتم تحقق خارجي بعد (اضغط «تحقق جغرافي»)'}</td></tr></table>`+
  `<h4 style="margin:10px 0 4px">المراجعة النهائية</h4>`+
  ck(r.gov?!(r.status==='mismatch'):false,'المحافظة صحيحة ومتوافقة مع العنوان')+
