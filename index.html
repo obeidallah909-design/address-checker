@@ -115,7 +115,7 @@ function clean(x,noOv){const o={areas:{},aliases:{},overrides:{},floors:[],zones
  for(const [k,v] of Object.entries(x.aliases||{})){if(BADK.has(k)||typeof v!=='string')continue;o.aliases[str(k,80)]=str(v,80)}
  if(!noOv)for(const [k,v] of Object.entries(x.overrides||{})){if(BADK.has(k)||!v||typeof v!=='object')continue;const e={};for(const f of ['gov','area','street','building','floor','apt','landmark','sugg'])e[f]=str(v[f],300);o.overrides[str(k,300)]=e}
  o.floors=(Array.isArray(x.floors)?x.floors:[]).map(v=>str(v,40)).filter(Boolean).slice(0,200);
- o.zones=(Array.isArray(x.zones)?x.zones:[]).filter(z=>z&&typeof z.n==='string').slice(0,5000).map(z=>({n:str(z.n,100),a:(Array.isArray(z.a)?z.a:[]).map(v=>str(v,100)).filter(Boolean).slice(0,20),g:str(z.g,60)}));
+ o.zones=(Array.isArray(x.zones)?x.zones:[]).filter(z=>z&&typeof z.n==='string').slice(0,5000).map(z=>({n:str(z.n,100),a:(Array.isArray(z.a)?z.a:[]).map(v=>str(v,100)).filter(Boolean).slice(0,20),wa:(Array.isArray(z.wa)?z.wa:[]).map(v=>str(v,100)).filter(Boolean).slice(0,20),g:str(z.g,60)}));
  o.gkey=/^[A-Za-z0-9_-]{20,80}$/.test(x.gkey||'')?x.gkey:'';return o}
 const csvq=v=>{let t=String(v??'');if(/^[=+\-@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
 const safeUrl=u=>/^https:\/\/[^\s"'<>]+$/.test(u||'')?u:'#';
@@ -123,7 +123,7 @@ function mergeL(x,base){if(!x)return;x=clean(x,base);const u=(a,b)=>[...new Set(
  for(const g in (x.areas||{}))L.areas[g]=u(L.areas[g],x.areas[g]);
  L.aliases=base?{...x.aliases,...L.aliases}:{...L.aliases,...x.aliases};
  L.overrides=base?{...x.overrides,...L.overrides}:{...L.overrides,...x.overrides};
- L.floors=u(L.floors,x.floors);{const m=new Map((L.zones||[]).map(z=>[z.n,z]));(x.zones||[]).forEach(z=>m.set(z.n,{...m.get(z.n),...z}));L.zones=[...m.values()]}if(x.gkey)L.gkey=x.gkey}
+ L.floors=u(L.floors,x.floors);{const zk=z=>z.n+'|'+(z.g||'');const m=new Map((L.zones||[]).map(z=>[zk(z),z]));(x.zones||[]).forEach(z=>m.set(zk(z),{...m.get(zk(z)),...z}));L.zones=[...m.values()]}if(x.gkey)L.gkey=x.gkey}
 function saveL(){if(!OWNER)return;try{localStorage.setItem('learn',JSON.stringify(L))}catch(e){}}
 let PUB=null,OWNER=false;try{OWNER=sessionStorage.getItem('own')==='1'}catch(e){}
 function initL(){L={areas:{},aliases:{},overrides:{},floors:[],zones:[],gkey:''};
@@ -142,7 +142,8 @@ function build(){const A=getAreas();GOV=[];AR=[];AREG={};
  GOV.push({g:'القاهرة',v:['قاهره']});GOV.push({g:'الاسكندرية',v:['اسكندريه','alex']});
  AR.sort((x,y)=>y.v[0].length-x.v[0].length);ARV=AR.map(x=>({a:x.a,v:x.v[0]}));
  ZN=(L.zones||[]).map(z=>({...z,k:zkey(z.n),vs:[...new Set([...(z.a||[]),/[ء-ي]/.test(z.n)?z.n:''].map(norm).filter(x=>x&&x.length>1))],gc:z.g?canonGov(z.g):''}));
- ZV=ZN.flatMap(z=>z.vs.map(v=>({z,v}))).sort((a,b)=>b.v.length-a.v.length);
+ ZN.forEach(z=>{z.wvs=[...new Set((z.wa||[]).map(norm).filter(x=>x&&x.length>1&&!z.vs.includes(x)))]});
+ ZV=ZN.flatMap(z=>[...z.vs.map(v=>({z,v,w:0})),...z.wvs.map(v=>({z,v,w:1}))]).sort((a,b)=>b.v.length-a.v.length);
  ALI=Object.entries(Object.assign({},Object.fromEntries(Object.entries(window.ALIASES||{}).map(([v,a])=>[norm(v),a])),L.aliases)).map(([v,a])=>({v,a})).sort((x,y)=>y.v.length-x.v.length);
  const og=Object.keys(A).map(g=>`<option>${g}</option>`).join('');$('ag').innerHTML=og;$('f_gov').innerHTML='<option value="">—</option>'+og;
  $('adl').innerHTML=[...new Set(AR.map(x=>x.a))].map(a=>`<option value="${a}">`).join('');stats()}
@@ -162,10 +163,13 @@ const SKL={ب:'b',ت:'t',ط:'t',ث:'s',س:'s',ص:'s',ز:'s',ذ:'s',ظ:'s',ج:'g'
 const LTN={b:'b',p:'b',t:'t',s:'s',z:'s',g:'g',j:'g',h:'h',d:'d',r:'r',f:'f',v:'f',q:'k',k:'k',l:'l',m:'m',n:'n',x:'x',c:'k'};
 const ZSTRIP=/\b(?:district|area|city|zone|center|centre|settlement|markaz|qism|kism|first|second|third)\b/g;
 function skel(s){return norm(s).replace(/\(.*?\)/g,' ').replace(/[^a-zا-ي ]/g,' ').split(/\s+/).filter(Boolean).map(w=>{
- w=w.replace(/^(ال|el|al)(?=.{3,})/,'').replace(/sh/g,'ش').replace(/kh/g,'خ').replace(/gh/g,'غ').replace(/th/g,'ث').replace(/ph/g,'ف').replace(/ch/g,'ش').replace(/(h|ه)$/,'');
- return [...w].map(c=>SKL[c]||LTN[c]||'').join('')}).join('').replace(/(.)\1+/g,'$1')}
+ w=w.replace(/^(ال|el|al)(?=.{3,})/,'').replace(/([a-z])\1+/g,'$1').replace(/sh/g,'ش').replace(/kh/g,'خ').replace(/gh/g,'غ').replace(/th/g,'ث').replace(/ph/g,'ف').replace(/ch/g,'ش').replace(/(h|ه)$/,'');
+ return [...w].map(c=>SKL[c]||LTN[c]||'').join('')}).join('')}
 function zoneVariants(z){const n=norm(z),par=(n.match(/\(([^)]*)\)/)||[])[1]||'',pre=n.replace(/\(.*?\)/g,' ');
  return [...new Set([pre.replace(ZSTRIP,' ').replace(/\d+/g,' '),par.replace(/\d+/g,' '),pre.replace(/\d+/g,' ')].map(skel).filter(k=>k.length>=3))]}
+const ZGEN=new Set(['compound','compounds','residence','residences','new','old','east','west','north','south','extension','park','city','gardens','garden','village','villas','heights','phase','district','area','zone','center','centre','settlement','the']);
+const zfam=z=>new Set(norm(z.n).replace(/[()\-,_]/g,' ').replace(/\d+(st|nd|rd|th)?/g,' ').split(/\s+/).map(w=>w.replace(/^(el|al)(?=.{3,})/,'')).filter(w=>w.length>=4&&!ZGEN.has(w)).map(skel).filter(k=>k.length>=2));
+const zrelated=(a,b)=>{if(a===b)return true;const A=zfam(a),B=zfam(b);for(const x of A)if(B.has(x))return true;return false};
 function zoneTranslit(r,zone){const V=zoneVariants(zone);if(!V.length)return null;
  const tk=r.tx.split(' ').filter(Boolean);const bad=w=>w==='|'||/\d/.test(w)||STOP.has(w)||STREET.has(w)||FAC.includes(w)||['مدينه','مركز','قسم','حي','قريه'].includes(w);let best=null;
  for(let n=1;n<=3;n++)for(let i=0;i+n<=tk.length;i++){const w=tk.slice(i,i+n);if(w.some(bad))continue;const ph=w.join(' '),k=skel(ph);if(k.length<3)continue;
@@ -181,29 +185,32 @@ function buildCorr(r){if(!r.gov&&!r.area&&!r.street)return '';
 function zoneCheck(r,sel){const Z=r.zone={sel:(sel||'').trim(),correct:'',match:'na',alt:'',conf:'',gov:''};
  if(!ZN.length){if(Z.sel){if(r.zt){Z.match='ok';Z.correct=Z.sel;Z.conf='مرجّح (تطابق صوتي بين الـ Zone والعنوان)'}else{Z.match='unk';r.info.push('الـ Zone غير متحقق منها: اسمها مش ظاهر في العنوان وقائمة الـ Zones غير محمّلة')}}return}
  const pos=v=>r.tx.indexOf(' '+v+' ');
- const sz=Z.sel?ZN.find(z=>z.k===zkey(Z.sel)||z.vs.includes(norm(Z.sel))):null;Z.gov=sz?sz.gc:'';
+ const zc=Z.sel?ZN.filter(z=>z.k===zkey(Z.sel)||z.vs.includes(norm(Z.sel))):[];const sz=zc.find(z=>z.gc&&z.gc===r.gov)||zc[0]||null;Z.gov=sz?sz.gc:'';
  if(sz&&!sz.gc){r.zwarn=1;r.prob.push(`الـ Zone «${sz.n}» بدون محافظة في القائمة — لا يمكن التأكد من تبعيتها`)}
  if(Z.sel&&!sz)r.info.push(`الـ Zone المختارة «${Z.sel}» غير موجودة في قائمة الـ Zones المحمّلة`);
- let hs=[],seen=new Set();
- for(const x of ZV){if(pos(x.v)<0||seen.has(x.z)||[...PRE].some(k=>has(r.tx,k+' '+x.v)))continue;seen.add(x.z);hs.push(x)}
+ const hm=new Map();for(const x of ZV){if(pos(x.v)<0||[...PRE].some(k=>has(r.tx,k+' '+x.v)))continue;const o=hm.get(x.z);if(!o||(o.w&&!x.w))hm.set(x.z,x)}
+ let hs=[...hm.values()];
+ if(r.gov){const same=hs.filter(h=>!h.z.gc||h.z.gc===r.gov);if(same.length)hs=same}
  hs=hs.filter(h=>!hs.some(o=>o!==h&&o.v.length>h.v.length&&o.v.includes(h.v)));
  const gv=r.gov?[norm(r.gov),noAl(norm(r.gov))]:[];if(hs.length>1||(r.area&&norm(r.area)!==norm(r.gov||'')))hs=hs.filter(h=>!gv.includes(h.v));
  hs.sort((a,b)=>pos(a.v)-pos(b.v));
  const names=hs.map(h=>h.z.n).join('، ');
  if(hs.length){Z.conf='مؤكد';const own=sz&&hs.find(h=>h.z===sz);
   if(!Z.sel){Z.correct=hs[0].z.n;Z.match='unk';r.zwarn=1;r.prob.push(`لم يتم اختيار Zone — المطابقة للعنوان: «${Z.correct}»`)}
-  else if(own){Z.correct=own.z.n;Z.match='ok';if(hs.length>1){r.zwarn=1;r.prob.push(`العنوان فيه أكثر من منطقة على النظام (${names}) والـ Zone المختارة واحدة منها — تأكد إنها الأنسب`)}}
+  else if(own){Z.correct=own.z.n;Z.match='ok';if(hs.length>1)r.info.push(`العنوان فيه أكثر من منطقة على النظام (${names}) والـ Zone المختارة واحدة منها`)}
+  else if(sz&&hs.some(h=>zrelated(sz,h.z))){Z.correct=sz.n;Z.match='ok';Z.conf='مرجّح (نفس عائلة الـ Zone)';r.info.push(`العنوان يذكر ${names} — والـ Zone المختارة «${sz.n}» من نفس العائلة (ما ينفعش نحدد الأدق من النص)`)}
   else if(hs.length>1){Z.correct=hs[0].z.n;Z.match='unk';r.zwarn=1;r.prob.push(`العنوان فيه أكثر من منطقة (${names}) والـ Zone المختارة «${Z.sel}» لا تطابق أي منها — راجع يدوياً`)}
+  else if(hs.every(h=>h.w)){Z.correct=hs[0].z.n;Z.match='unk';r.info.push(`العنوان يذكر «${hs[0].v}» (منطقة كبيرة فيها أكتر من Zone) والـ Zone المختارة «${Z.sel}» — مش كفاية نحكم بالغلط`)}
   else if(!sz){Z.correct=hs[0].z.n;Z.match='unk';r.info.push(`الـ Zone المختارة «${Z.sel}» مش في قائمة الـ Zones المحمّلة، والعنوان يذكر «${hs[0].v}» (${Z.correct}) — غير مؤكدة`)}
   else{Z.correct=hs[0].z.n;Z.match='bad';r.zbad=1;r.prob.push(`الـ Zone المختارة «${Z.sel}» غير صحيحة: العنوان يذكر «${hs[0].v}» وهي موجودة على النظام باسم «${Z.correct}»`)}
  }else{const f=fuzzyHit(r.tx,ZV);
   if(f){Z.conf='مرجّح';Z.correct=f.c.z.n;Z.match=sz&&sz===f.c.z?'ok':'unk';r.zwarn=1;r.prob.push(`«${f.ph}» مرجّح أنها «${f.c.z.n}» (إملاء مختلف) — تأكد`)}
   else if(r.area){Z.conf='غير متحقق منه';const g=r.gov||(r.areaGovs&&r.areaGovs[0])||'';
    if(!Z.sel){Z.match='unk';r.zwarn=1;r.prob.push(`المنطقة «${r.area}» غير موجودة بقائمة الـ Zones ولا يوجد بديل موثوق — راجع يدوياً`)}
-   else if(sz&&sz.gc&&g&&sz.gc===g){Z.match='alt';Z.alt=sz.n;r.zwarn=1;r.prob.push(`المنطقة «${r.area}» غير موجودة على النظام؛ الـ Zone «${sz.n}» من نفس المحافظة وتُعتبر بديلة وليست تطابقاً مباشراً`)}
+   else if(sz&&sz.gc&&g&&sz.gc===g){Z.match='alt';Z.alt=sz.n;r.info.push(`المنطقة «${r.area}» غير موجودة على النظام؛ الـ Zone «${sz.n}» من نفس المحافظة وتُعتبر بديلة وليست تطابقاً مباشراً`)}
    else if(sz&&sz.gc&&g&&sz.gc!==g){Z.match='bad';r.zbad=1;r.prob.push(`الـ Zone المختارة «${sz.n}» تتبع ${sz.gc} والعنوان في ${g}`)}
    else{Z.match='unk';r.info.push(`المنطقة «${r.area}» غير موجودة بقائمة الـ Zones، والـ Zone المختارة «${Z.sel}» لا يمكن التحقق منها`)}
-  }else if(Z.sel){Z.match='unk';r.zwarn=1;r.prob.push('لم يتم استخراج منطقة من العنوان للمقارنة مع الـ Zone')}}
+  }else if(Z.sel){Z.match='unk';r.info.push('لم يتم استخراج منطقة من العنوان للمقارنة مع الـ Zone')}}
  if(sz&&sz.gc&&r.gov&&sz.gc!==r.gov&&Z.match!=='bad'&&Z.match!=='alt'){Z.match='bad';r.zbad=1;r.prob.push(`الـ Zone المختارة «${sz.n}» تتبع ${sz.gc} بينما العنوان في ${r.gov}`)}}
 function gVerdict(res,r){if(!res||!res.length)return {v:'unk',t:'Google لم يجد هذا العنوان — غير متحقق منه (ده مش دليل إنه غلط)'};
  const g=res[0],c=g.address_components||[],get=t=>c.filter(x=>x.types.includes(t)).map(x=>x.long_name);
@@ -442,7 +449,7 @@ $('rp_ext').onclick=async()=>{const r=rows[RI],btn=$('rp_ext'),q=[r.area,r.gov].
  btn.disabled=false;btn.textContent='تحقق جغرافي (OpenStreetMap)';$('rep_body').innerHTML=reportHTML(r)};
 $('rz_save').onclick=()=>{if(!OWNER)return;const r=rows[RI],ar=$('rz_ar').value.trim(),sel=r.zone&&r.zone.sel;
  if(!ar||!sel){alert('اكتب الاسم العربي، ولازم يكون للعنوان Zone مختارة');return}
- let z=(L.zones||[]).find(x=>zkey(x.n)===zkey(sel));if(!z){z={n:sel,a:[],g:r.gov||''};L.zones.push(z)}
+ let z=(L.zones||[]).find(x=>zkey(x.n)===zkey(sel)&&(!x.g||canonGov(x.g)===r.gov));if(!z){z={n:sel,a:[],g:r.gov||''};L.zones.push(z)}
  if(!(z.a=z.a||[]).includes(ar))z.a.push(ar);if(!z.g&&r.gov)z.g=r.gov;saveL();build();rerun();$('rep').close()};
 $('lz').onchange=e=>{if(!OWNER)return;const f=e.target.files[0];if(!f)return;e.target.value='';
  readTable(f,a=>{if(a.length<2){alert('الشيت فاضي');return}const h=a[0].map(x=>String(x).trim()),R=a.slice(1);

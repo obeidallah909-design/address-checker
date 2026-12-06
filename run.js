@@ -31,6 +31,17 @@ t('«الغربية» جوه اسم منطقة ما تعارضش محافظة ا
 t('«قناة السويس» اسم شارع مش محافظة (Alexandria مختارة)',()=>!run('محرم بك - تقاطع شارع قناة السويس مع شارع أمير البحر - برج الرياض','','Alexandria').govWrong);
 t('محافظة مختارة غلط لازم تتمسك (Giza مع عنوان في الإسكندرية)',()=>run('سموحة، شارع النصر، عمارة 5','','Giza').govWrong);
 t('عمارة بالاختصار ع21 + رقم شارع',()=>run('رأس البر - شارع 21 - عشة 2','','Damietta').building==='2');
+console.log('\n== الـ Zone: مطابقة صوتية / عائلة / أسماء ضعيفة (synthetic) ==');
+const withZones=(Z,fn)=>{E.L.zones=Z;E.build();try{return fn()}finally{E.L.zones=[];E.build()}};
+t('مطابقة صوتية: Zezinia ↔ زيزينيا (من غير قايمة Zones)',()=>{const r=run('الاسكندريه زيزينيا شارع النصر عمارة 5','Zezinia','Alexandria');return r.zt&&r.zone.match==='ok'});
+t('مطابقة صوتية: Zone غلط ما تتوافقش (Saft ElLaban مع عنوان المنيل)',()=>!run('القاهرة المنيل شارع الاخشيد عمارة 12','Saft ElLaban','Cairo').zt);
+t('Zone غلط مع قايمة: «Maadi» لعنوان مدينة نصر',()=>withZones([{n:'Nasr City',a:['مدينة نصر'],g:'Cairo'},{n:'Maadi',a:['المعادي'],g:'Cairo'}],()=>run('القاهرة - مدينة نصر - شارع عباس العقاد - عمارة 5','Maadi','Cairo').zbad));
+t('Zone من محافظة تانية: تتمسك',()=>withZones([{n:'Smouha',a:['سموحة'],g:'Alexandria'}],()=>run('القاهرة - مدينة نصر - شارع عباس العقاد - عمارة 5','Smouha','Cairo').zbad));
+t('اسم ضعيف (منطقة كبيرة) ما يعملش إنذار كاذب',()=>withZones([{n:'Mashaal',a:[],wa:['الهرم'],g:'Giza'},{n:'Faisal',a:['فيصل'],g:'Giza'}],()=>!run('الجيزة - الهرم - شارع النورس - عمارة 11','Faisal','Giza').zbad));
+t('نفس العائلة (District 14 (ElSheikh Zayed) مع ElSheikh Zayed) مقبولة',()=>withZones([{n:'ElSheikh Zayed',a:['الشيخ زايد'],g:'Giza'},{n:'District 14 (ElSheikh Zayed)',a:['الحي الرابع عشر'],g:'Giza'}],()=>!run('الجيزة - الشيخ زايد - شارع 9 - عمارة 3','District 14 (ElSheikh Zayed)','Giza').zbad));
+t('نفس اسم الـ Zone في محافظتين: بيختار اللي تبع محافظة العنوان',()=>withZones([{n:'El Sheikh Zayed',a:['الشيخ زايد'],g:'Giza'},{n:'El Sheikh Zayed',a:['حي الشيخ زايد'],g:'Ismailia'}],()=>!run('الاسماعيلية حي الشيخ زايد شارع النصر عمارة 4','El Sheikh Zayed','Ismailia').zbad));
+t('عنوان إنجليزي: Madinaty Group 13 building 12',()=>{const r=run('Madinaty Madinaty, Group 13 building 12','Madinaty - B1','Cairo');return r.building==='12'&&r.area==='مدينتي'&&r.color==='green'});
+t('«حدائق أكتوبر» ما تتحوّلش لـ «أكتوبر» (الأطول يكسب)',()=>run('الجيزة حدائق اكتوبر شارع النصر عمارة 4','','Giza').area==='حدائق اكتوبر');
 console.log('\n== اختبارات الأمان ==');
 t('استيراد JSON فيه __proto__ ما يلوّثش',()=>{const o=E.clean(JSON.parse('{"areas":{"__proto__":["x"],"القاهرة":["س"]},"aliases":{"constructor":"y"}}'));return !('x' in {})&&!o.areas.hasOwnProperty('__proto__')&&!o.aliases.hasOwnProperty('constructor')&&o.areas['القاهرة'][0]==='س'});
 t('استيراد: أنواع غلط/قيم ضخمة بتتنضّف',()=>{const o=E.clean({areas:{a:'notarray'},zones:[{n:5},{n:'x'.repeat(500),a:'bad'}],floors:'z',gkey:'<script>'});return Object.keys(o.areas).length===0&&o.zones.length===1&&o.zones[0].n.length===100&&o.floors.length===0&&o.gkey===''});
